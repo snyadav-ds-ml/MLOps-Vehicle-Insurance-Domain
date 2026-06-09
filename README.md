@@ -1,157 +1,302 @@
-# MLOps-Vehicle-Insurance-Domain# MLOps Project - Vehicle Insurance Data Pipeline
+# Vehicle Insurance Cross-Sell Prediction — MLOps Pipeline
 
-Welcome to this MLOps project, designed to demonstrate a robust pipeline for managing vehicle insurance data. This project aims to impress recruiters and visitors by showcasing the various tools, techniques, services, and features that go into building and deploying a machine learning pipeline for real-world data management. Follow along to learn about project setup, data processing, model deployment, and CI/CD automation!
-
----
-
-## 📁 Project Setup and Structure
-
-### Step 1: Project Template
-- Start by executing the `template.py` file to create the initial project template, which includes the required folder structure and placeholder files.
-
-### Step 2: Package Management
-- Write the setup for importing local packages in `setup.py` and `pyproject.toml` files.
-- **Tip**: Learn more about these files from `crashcourse.txt`.
-
-### Step 3: Virtual Environment and Dependencies
-- Create a virtual environment and install required dependencies from `requirements.txt`:
-  ```bash
-  conda create -n vehicle python=3.10 -y
-  conda activate vehicle
-  pip install -r requirements.txt
-  ```
-- Verify the local packages by running:
-  ```bash
-  pip list
-  ```
+An end-to-end MLOps project that predicts whether an existing health insurance customer will purchase vehicle insurance. The project covers the full ML lifecycle: data ingestion from MongoDB Atlas, validation, transformation, model training, evaluation, S3-based model registry, and a FastAPI web app — all deployed via Docker on AWS EC2 with a GitHub Actions CI/CD pipeline.
 
 ---
 
-## 📊 MongoDB Setup and Data Management
+## Table of Contents
 
-### Step 4: MongoDB Atlas Configuration
-1. Sign up for [MongoDB Atlas](https://www.mongodb.com/cloud/atlas) and create a new project.
-2. Set up a free M0 cluster, configure the username and password, and allow access from any IP address (`0.0.0.0/0`).
-3. Retrieve the MongoDB connection string for Python and save it (replace `<password>` with your password).
-
-### Step 5: Pushing Data to MongoDB
-1. Create a folder named `notebook`, add the dataset, and create a notebook file `mongoDB_demo.ipynb`.
-2. Use the notebook to push data to the MongoDB database.
-3. Verify the data in MongoDB Atlas under Database > Browse Collections.
-
----
-
-## 📝 Logging, Exception Handling, and EDA
-
-### Step 6: Set Up Logging and Exception Handling
-- Create logging and exception handling modules. Test them on a demo file `demo.py`.
-
-### Step 7: Exploratory Data Analysis (EDA) and Feature Engineering
-- Analyze and engineer features in the `EDA` and `Feature Engg` notebook for further processing in the pipeline.
+- [Problem Statement](#problem-statement)
+- [Tech Stack](#tech-stack)
+- [Project Architecture](#project-architecture)
+- [Project Structure](#project-structure)
+- [Local Setup](#local-setup)
+- [Environment Variables](#environment-variables)
+- [Running the Pipeline](#running-the-pipeline)
+- [Web Application](#web-application)
+- [AWS Setup](#aws-setup)
+- [CI/CD with GitHub Actions](#cicd-with-github-actions)
+- [EC2 Deployment](#ec2-deployment)
 
 ---
 
-## 📥 Data Ingestion
+## Problem Statement
 
-### Step 8: Data Ingestion Pipeline
-- Define MongoDB connection functions in `configuration.mongo_db_connections.py`.
-- Develop data ingestion components in the `data_access` and `components.data_ingestion.py` files to fetch and transform data.
-- Update `entity/config_entity.py` and `entity/artifact_entity.py` with relevant ingestion configurations.
-- Run `demo.py` after setting up MongoDB connection as an environment variable.
+Given customer demographics and vehicle/policy details, predict whether the customer (`Response`: 0 or 1) would be interested in purchasing vehicle insurance. This is a binary classification problem trained on ~381K records sourced from MongoDB Atlas.
 
-### Setting Environment Variables
-- Set MongoDB URL:
-  ```bash
-  # For Bash
-  export MONGODB_URL="mongodb+srv://<username>:<password>...."
-  # For Powershell
-  $env:MONGODB_URL = "mongodb+srv://<username>:<password>...."
-  ```
-- **Note**: On Windows, you can also set environment variables through the system settings.
+**Input features:** Gender, Age, Driving License, Region Code, Previously Insured, Vehicle Age, Vehicle Damage, Annual Premium, Policy Sales Channel, Vintage
+
+**Model:** Random Forest Classifier with SMOTEENN oversampling to handle class imbalance
+**Achieved F1 Score:** ~0.93
 
 ---
 
-## 🔍 Data Validation, Transformation & Model Training
+## Tech Stack
 
-### Step 9: Data Validation
-- Define schema in `config.schema.yaml` and implement data validation functions in `utils.main_utils.py`.
-
-### Step 10: Data Transformation
-- Implement data transformation logic in `components.data_transformation.py` and create `estimator.py` in the `entity` folder.
-
-### Step 11: Model Training
-- Define and implement model training steps in `components.model_trainer.py` using code from `estimator.py`.
-
----
-
-## 🌐 AWS Setup for Model Evaluation & Deployment
-
-### Step 12: AWS Setup
-1. Log in to the AWS console, create an IAM user, and grant `AdministratorAccess`.
-2. Set AWS credentials as environment variables.
-   ```bash
-   # For Bash
-   export AWS_ACCESS_KEY_ID="YOUR_AWS_ACCESS_KEY_ID"
-   export AWS_SECRET_ACCESS_KEY="YOUR_AWS_SECRET_ACCESS_KEY"
-   ```
-
-3. Configure S3 Bucket and add access keys in `constants.__init__.py`.
-
-### Step 13: Model Evaluation and Pushing to S3
-- Create an S3 bucket named `my-model-mlopsproj` in the `us-east-1` region.
-- Develop code to push/pull models to/from the S3 bucket in `src.aws_storage` and `entity/s3_estimator.py`.
+| Layer | Technology |
+|---|---|
+| Language | Python 3.10 |
+| ML | scikit-learn, imbalanced-learn |
+| Data | MongoDB Atlas, pandas, numpy |
+| Cloud Storage | AWS S3 (model registry) |
+| Web Framework | FastAPI + Uvicorn + Jinja2 |
+| Containerization | Docker |
+| CI/CD | GitHub Actions |
+| Deployment | AWS EC2 + Amazon ECR |
 
 ---
 
-## 🚀 Model Evaluation, Model Pusher, and Prediction Pipeline
+## Project Architecture
 
-### Step 14: Model Evaluation & Model Pusher
-- Implement model evaluation and deployment components.
-- Create `Prediction Pipeline` and set up `app.py` for API integration.
+```
+MongoDB Atlas
+     │
+     ▼
+Data Ingestion ──► Data Validation ──► Data Transformation
+                                              │
+                                              ▼
+                                       Model Trainer
+                                              │
+                                              ▼
+                                    Model Evaluation ◄──── S3 (production model)
+                                              │
+                               ┌─────────────┴─────────────┐
+                               │ model accepted?            │
+                             Yes                           No
+                               │                           │
+                               ▼                        (stop)
+                         Model Pusher
+                               │
+                               ▼
+                        S3 Model Registry
+                               │
+                               ▼
+                       FastAPI Web App
+                    (prediction endpoint)
+```
 
-### Step 15: Static and Template Directory
-- Add `static` and `template` directories for web UI.
-
----
-
-## 🔄 CI/CD Setup with Docker, GitHub Actions, and AWS
-
-### Step 16: Docker and GitHub Actions
-1. Create `Dockerfile` and `.dockerignore`.
-2. Set up GitHub Actions with AWS authentication by creating secrets in GitHub for:
-   - `AWS_ACCESS_KEY_ID`
-   - `AWS_SECRET_ACCESS_KEY`
-   - `AWS_DEFAULT_REGION`
-   - `ECR_REPO`
-
-### Step 17: AWS EC2 and ECR
-1. Set up an EC2 instance for deployment.
-2. Install Docker on the EC2 machine.
-3. Connect EC2 as a self-hosted runner on GitHub.
-
-### Step 18: Final Steps
-1. Open the 5080 port on the EC2 instance.
-2. Access the deployed app by visiting `http://<public_ip>:5080`.
-
----
-
-## 🛠️ Additional Resources
-- **Crash Course on setup.py and pyproject.toml**: See `crashcourse.txt` for details.
-- **GitHub Secrets**: Manage secrets for secure CI/CD pipelines.
+Each pipeline stage uses a typed `Config` dataclass (from `src/entity/config_entity.py`) as input and produces a typed `Artifact` dataclass (from `src/entity/artifact_entity.py`) as output. All stage outputs are stored under `artifact/<timestamp>/`.
 
 ---
 
-## 🎯 Project Workflow Summary
+## Project Structure
 
-1. **Data Ingestion** ➔ **Data Validation** ➔ **Data Transformation**
-2. **Model Training** ➔ **Model Evaluation** ➔ **Model Deployment**
-3. **CI/CD Automation** with GitHub Actions, Docker, AWS EC2, and ECR
+```
+├── src/
+│   ├── components/          # Pipeline stage implementations
+│   │   ├── data_ingestion.py
+│   │   ├── data_validation.py
+│   │   ├── data_transformation.py
+│   │   ├── model_trainer.py
+│   │   ├── model_evaluation.py
+│   │   └── model_pusher.py
+│   ├── configuration/       # MongoDB and AWS connection setup
+│   ├── constants/           # All constants and hyperparameters
+│   ├── cloud_storage/       # S3 upload/download utilities
+│   ├── data_access/         # MongoDB → DataFrame extraction
+│   ├── entity/              # Config/Artifact dataclasses, model wrappers
+│   ├── exception/           # Custom exception with traceback
+│   ├── logger/              # Timestamped file logger
+│   ├── pipline/
+│   │   ├── training_pipeline.py    # Orchestrates all training stages
+│   │   └── prediction_pipeline.py  # Loads model from S3, runs inference
+│   └── utils/               # Serialization helpers
+├── config/
+│   ├── schema.yaml          # Column types and feature definitions
+│   └── model.yaml           # Model configuration
+├── notebook/                # EDA and MongoDB data upload notebooks
+├── static/                  # CSS for web UI
+├── template/                # Jinja2 HTML templates
+├── app.py                   # FastAPI application entry point
+├── demo.py                  # Runs training pipeline directly
+├── Dockerfile
+├── requirements.txt
+└── .github/workflows/aws.yaml
+```
 
 ---
 
-## 💬 Connect
-If you found this project helpful or have any questions, feel free to reach out!
+## Local Setup
+
+**1. Clone the repository**
+```bash
+git clone <repo-url>
+cd MLOps-Vehicle-Insurance-Domain
+```
+
+**2. Create and activate conda environment**
+```bash
+conda create -n vehicle python=3.10 -y
+conda activate vehicle
+```
+
+**3. Install dependencies**
+```bash
+pip install -r requirements.txt
+```
+
+The `-e .` entry in `requirements.txt` installs the `src/` package in editable mode so all `src.*` imports resolve correctly.
+
+**4. Verify local package is installed**
+```bash
+pip list | grep src
+```
 
 ---
 
-This README provides a structured walkthrough of the MLOps project, showcasing the end-to-end pipeline, cloud integration, CI/CD setup, and robust data handling capabilities.
+## Environment Variables
+
+The project reads credentials from a `.env` file in the project root (already in `.gitignore`).
+
+Create `.env` with the following:
+
+```env
+MONGODB_URL=mongodb+srv://<username>:<password>@<cluster>.mongodb.net/?appName=Cluster0
+AWS_ACCESS_KEY_ID=<your-aws-access-key-id>
+AWS_SECRET_ACCESS_KEY=<your-aws-secret-access-key>
+```
+
+> **Note:** If your MongoDB password contains special characters (`!`, `@`, `#`, etc.), URL-encode them before adding to the `.env` file:
+> - `!` → `%21`
+> - `@` → `%40`
+> - `#` → `%23`
+
+The MongoDB connection module (`src/configuration/mongo_db_connection.py`) loads this file automatically via `python-dotenv`.
+
+---
+
+## MongoDB Atlas Setup
+
+1. Sign up at [MongoDB Atlas](https://www.mongodb.com/cloud/atlas) and create a new project.
+2. Create a free M0 cluster → set up a DB user (username + password).
+3. Under **Network Access**, add IP `0.0.0.0/0` to allow access from anywhere.
+4. Get the connection string: **Database → Connect → Drivers → Python 3.6+**.
+5. Use `notebook/mongoDB_demo.ipynb` to push the dataset (`notebook/data.csv`) to the `Proj1` database, `Proj1-Data` collection.
+6. Verify under **Database → Browse Collections**.
+
+---
+
+## Running the Pipeline
+
+**Run full training pipeline:**
+```bash
+python demo.py
+```
+
+This executes all six stages in sequence:
+1. **Data Ingestion** — fetches 381K records from MongoDB, splits into train/test (75/25)
+2. **Data Validation** — checks all required columns exist per `config/schema.yaml`
+3. **Data Transformation** — encodes Gender, one-hot encodes Vehicle Age/Damage, applies StandardScaler + MinMaxScaler, balances classes with SMOTEENN
+4. **Model Trainer** — trains a Random Forest classifier (200 estimators, entropy criterion)
+5. **Model Evaluation** — compares new model F1 against the production model in S3; accepts if improvement > 0.02
+6. **Model Pusher** — uploads the accepted model to S3 bucket `snyadav-model-mlopsproj` as `model.pkl`
+
+Artifacts for each run are saved under `artifact/<timestamp>/`.
+
+---
+
+## Web Application
+
+**Start the FastAPI server locally:**
+```bash
+python app.py
+# Available at http://localhost:5000
+```
+
+**Endpoints:**
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| `GET` | `/` | Renders the prediction form |
+| `POST` | `/` | Accepts form data and returns prediction (`Response-Yes` / `Response-No`) |
+| `GET` | `/train` | Triggers the full training pipeline |
+
+The prediction pipeline (`src/pipline/prediction_pipeline.py`) fetches the model from S3 on first request and caches it in memory for subsequent calls.
+
+---
+
+## AWS Setup
+
+### IAM User
+1. AWS Console → IAM → Create user → attach **AdministratorAccess** policy.
+2. Security Credentials → Create Access Key (CLI) → download CSV.
+
+### S3 Bucket (Model Registry)
+1. AWS Console → S3 → Create bucket.
+2. Name: `snyadav-model-mlopsproj`, Region: `us-east-1`.
+3. Uncheck "Block all public access" → acknowledge → Create.
+
+### ECR Repository (Docker Images)
+1. AWS Console → ECR → Create repository.
+2. Name: `vehicleproj`, Region: `us-east-1`.
+3. Note the repository URI: `<account-id>.dkr.ecr.us-east-1.amazonaws.com/vehicleproj`
+
+---
+
+## CI/CD with GitHub Actions
+
+The workflow at `.github/workflows/aws.yaml` runs on `workflow_dispatch` and has two jobs:
+
+### Job 1: Continuous-Integration (ubuntu-latest)
+- Checks out code
+- Configures AWS credentials
+- Logs in to Amazon ECR
+- Builds Docker image and pushes to ECR: `<ecr-uri>/vehicleproj:latest`
+
+### Job 2: Continuous-Deployment (self-hosted EC2 runner)
+- Pulls the latest image from ECR
+- Runs the container with all credentials injected as environment variables on port 5000
+
+### Required GitHub Secrets
+
+Go to **GitHub repo → Settings → Secrets and variables → Actions** and add:
+
+| Secret | Value |
+|--------|-------|
+| `AWS_ACCESS_KEY_ID` | IAM user access key |
+| `AWS_SECRET_ACCESS_KEY` | IAM user secret key |
+| `AWS_DEFAULT_REGION` | `us-east-1` |
+| `ECR_REPO` | `vehicleproj` |
+| `MONGODB_URL` | URL-encoded MongoDB connection string |
+
+---
+
+## EC2 Deployment
+
+### Launch EC2 Instance
+- AMI: **Ubuntu Server 24.04 LTS** (free tier eligible)
+- Instance type: **t2.medium** (~chargeable)
+- Storage: 30 GB
+- Allow HTTP and HTTPS traffic
+- Create and download key pair
+
+### Install Docker on EC2
+```bash
+sudo apt-get update -y
+sudo apt-get upgrade -y
+curl -fsSL https://get.docker.com -o get-docker.sh
+sudo sh get-docker.sh
+sudo usermod -aG docker ubuntu
+newgrp docker
+```
+
+### Connect EC2 as GitHub Self-Hosted Runner
+1. GitHub repo → **Settings → Actions → Runners → New self-hosted runner**
+2. Select **Linux** and run the displayed Download and Configure commands on the EC2 instance.
+3. When prompted for runner name enter: `self-hosted`; press Enter for all other prompts.
+4. Start the runner: `./run.sh`
+5. Verify status shows **Idle** in GitHub → Actions → Runners.
+
+### Open Application Port
+1. EC2 Console → Instance → Security → Security Groups → Edit Inbound Rules.
+2. Add rule: **Custom TCP**, Port: `5000`, Source: `0.0.0.0/0` → Save.
+
+### Access the Application
+```
+http://<EC2-public-ip>:5000
+```
+
+Trigger model training after deployment:
+```
+http://<EC2-public-ip>:5000/train
+```
